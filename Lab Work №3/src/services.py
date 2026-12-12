@@ -19,6 +19,16 @@ class AnalysisService:
         task_id = self.publisher.publish_analysis_task(project_id)
         return task_id
 
+    def get_dashboard_clusters(self, project_id: int) -> list:
+        if not self._is_valid_project(project_id):
+            raise ValueError("Invalid project ID")
+        
+        # В реальности здесь был бы запрос к БД за результатами кластеризации
+        return [
+            {"id": 1, "name": "Проблемы с трубами", "frequency": 45},
+            {"id": 2, "name": "Ошибки в чертежах", "frequency": 30}
+        ]
+
     def _is_valid_project(self, project_id: int) -> bool:
         # DRY: единая точка проверки валидности
         return project_id > 0
