@@ -84,38 +84,102 @@
 
 ### 5.1 KISS — «делай проще»
 **Где:** `src/models.py`.
-**Что даёт:** Для описания сущности замечания используется простой `@dataclass`, без сложных ORM и наследований.
+**Что даёт:** Для описания сущности замечания используется простой `@dataclass`, без сложных ORM-магий и наследований.
+
+```python
+@dataclass
+class Remark:
+    id: int
+    project_id: int
+    text_content: str
+    status: str = "new"
+```
 
 ### 5.2 YAGNI — «не понадобится — не делай»
 **Где:** `src/api_controller.py` (класс `PilotClient`).
-**Что даёт:** В рамках текущего сквозного сценария (MVP) мы не реализуем сложный HTTP-клиент с авторизацией и парсингом реального ответа от Pilot-ICE. Вместо этого мы создали метод `fetch_registry_from_pilot`, который возвращает простую заглушку. Мы сознательно не реализуем функционал, который не требуется для демонстрации архитектуры, чтобы не усложнять MVP.
+**Что даёт:** В рамках MVP мы не реализуем сложный HTTP-клиент с авторизацией для интеграции с Pilot-ICE. Вместо этого создан метод-заглушка, возвращающий тестовые данные. Это позволяет сосредоточиться на бизнес-логике, не усложняя текущий этап.
+
+```python
+class PilotClient:
+    def fetch_registry_from_pilot(self, project_id: int) -> dict:
+        # Имитация запроса к API Pilot-ICE
+        print(f"[PILOT-ICE] Запрос реестра для проекта {project_id}")
+        return {"status": "success", "file_name": "pilot_registry_123.xlsx"}
+```
 
 ### 5.3 DRY — «не повторяйся»
 **Где:** `src/services.py` (метод `_is_valid_project`).
-**Что даёт:** Логика проверки валидности ID проекта вынесена в отдельный метод. Это позволяет избежать дублирования кода проверки в каждом методе сервиса.
+**Что даёт:** Логика проверки валидности ID проекта вынесена в отдельный метод. Это позволяет избежать дублирования кода `if project_id > 0` в каждом методе сервиса.
+
+```python
+    def _is_valid_project(self, project_id: int) -> bool:
+        # DRY: единая точка проверки валидности
+        return project_id > 0
+```
 
 ### 5.4 SRP — принцип единственной ответственности
 **Где:** `src/repositories.py` (класс `PostgresRemarkRepository`).
-**Что даёт:** Этот класс отвечает только за взаимодействие с базой данных (SQL-запросы). Он не занимается бизнес-логикой и не отправляет задачи в очередь.
+**Что даёт:** Этот класс отвечает ТОЛЬКО за взаимодействие с базой данных (SQL-запросы). Он не занимается бизнес-логикой и не отправляет задачи в очередь.
+
+```python
+class PostgresRemarkRepository(IRemarkReader, IRemarkWriter):
+    def get_remarks_by_project(self, project_id: int) -> list[Remark]:
+        print(f"[DB] SELECT remarks WHERE project_id={project_id}")
+        return [Remark(id=1, project_id=project_id, text_content="Не указан диаметр трубы")]
+```
 
 ### 5.5 OCP — принцип открытости/закрытости
 **Где:** `src/interfaces.py` (интерфейс `ITaskPublisher`).
 **Что даёт:** Если мы захотим заменить Redis на RabbitMQ, мы просто создадим новый класс, реализующий `ITaskPublisher`. При этом код сервиса `AnalysisService` останется неизменным.
 
+```python
+class ITaskPublisher(ABC):
+    @abstractmethod
+    def publish_analysis_task(self, project_id: int) -> str:
+        pass
+```
+
 ### 5.6 LSP — принцип подстановки Барбары Лисков
 **Где:** `src/repositories.py` (класс `InMemoryRemarkRepository`).
 **Что даёт:** Мы можем подставить `InMemoryRemarkRepository` вместо `PostgresRemarkRepository` в тестах, и сервис `AnalysisService` продолжит корректно работать, так как оба класса реализуют интерфейс `IRemarkReader`.
+
+```python
+class InMemoryRemarkRepository(IRemarkReader, IRemarkWriter):
+    def __init__(self):
+        self.db = []
+    def get_remarks_by_project(self, project_id: int) -> list[Remark]:
+        return [r for r in self.db if r.project_id == project_id]
+```
 
 ### 5.7 ISP — принцип разделения интерфейсов
 **Где:** `src/interfaces.py` (разделение на `IRemarkReader` и `IRemarkWriter`).
 **Что даёт:** Клиенту, которому нужно только читать данные, не нужно реализовывать метод `save_remarks`. Интерфейсы разделены по назначению.
 
+```python
+class IRemarkReader(ABC):
+    @abstractmethod
+    def get_remarks_by_project(self, project_id: int) -> List[Remark]:
+        pass
+
+class IRemarkWriter(ABC):
+    @abstractmethod
+    def save_remarks(self, remarks: List[Remark]) -> None:
+        pass
+```
+
 ### 5.8 DIP — принцип инверсии зависимостей
 **Где:** `src/services.py` (конструктор `AnalysisService`).
 **Что даёт:** Сервис `AnalysisService` зависит от абстракций (`IRemarkReader`, `ITaskPublisher`), а не от конкретных реализаций базы данных или Redis. Это позволяет легко менять инфраструктуру.
 
----
+```python
+class AnalysisService:
+    def __init__(self, reader: IRemarkReader, writer: IRemarkWriter, publisher: ITaskPublisher):
+        self.reader = reader
+        self.writer = writer
+        self.publisher = publisher
+```
 
+---
 ## 6. Дополнительные принципы разработки
 
 ### 6.1 BDUF — масштабное проектирование прежде всего
